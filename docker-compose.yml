@@ -1,0 +1,173 @@
+version: '3.8'
+
+services:
+  # Существующие сервисы
+  mongodb:
+    image: mongo:5
+    container_name: mongodb
+    ports: ["27017:27017"]
+    networks: ["microservices-net"]
+
+  consul:
+    image: consul:1.15
+    container_name: consul
+    ports: ["8500:8500"]
+    command: "agent -dev -client=0.0.0.0"
+    networks: ["microservices-net"]
+
+  # Kafka инфраструктура
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+    networks: ["microservices-net"]
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks: ["microservices-net"]
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    depends_on:
+      - kafka
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
+    networks: ["microservices-net"]
+
+  # Существующие микросервисы
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    ports: ["3001:3001"]
+    environment:
+      - PORT=3001
+      - JWT_SECRET=your-secret-key
+      - MONGODB_URI=mongodb://mongodb:27017/auth
+    networks: ["microservices-net"]
+
+  catalog-service:
+    build: ./catalog-service
+    container_name: catalog-service
+    ports: ["3002:3002"]
+    environment:
+      - PORT=3002
+      - MONGODB_URI=mongodb://mongodb:27017/catalog
+    networks: ["microservices-net"]
+
+  # Обновленный Order Service с поддержкой Saga
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    ports: ["3005:3005"]
+    environment:
+      - PORT=3005
+      - MONGODB_URI=mongodb://mongodb:27017/orders
+      - CONSUL_HOST=consul
+      - KAFKA_BROKERS=kafka:9092
+    depends_on:
+      - mongodb
+      - consul
+      - kafka
+    networks: ["microservices-net"]
+    # Добавляем healthcheck для лучшего управления зависимостями
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3005/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Новые сервисы для Saga
+  payment-service:
+    build: ./payment-service
+    container_name: payment-service
+    ports: ["3006:3006"]
+    environment:
+      - PORT=3006
+      - CONSUL_HOST=consul
+      - KAFKA_BROKERS=kafka:9092
+    depends_on:
+      - kafka
+      - consul
+    networks: ["microservices-net"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3006/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  notification-service:
+    build: ./notification-service
+    container_name: notification-service
+    ports: ["3007:3007"]
+    environment:
+      - PORT=3007
+      - CONSUL_HOST=consul
+      - KAFKA_BROKERS=kafka:9092
+    depends_on:
+      - kafka
+      - consul
+    networks: ["microservices-net"]
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost:3007/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+  # GraphQL Gateway
+  graphql-gateway:
+    build: ./graphql-gateway
+    container_name: graphql-gateway
+    ports: ["4000:4000"]
+    environment:
+      - PORT=4000
+      - CONSUL_HOST=consul
+    depends_on:
+      - order-service
+      - catalog-service
+      - auth-service
+      - payment-service
+      - notification-service
+      - consul
+    networks: ["microservices-net"]
+
+  # Nginx как API Gateway
+  nginx:
+    build: ./nginx
+    container_name: nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+    depends_on:
+        - auth-service
+        - catalog-service
+        - order-service
+        - payment-service
+        - notification-service
+        - graphql-gateway
+        - consul
+    networks: ["microservices-net"]
+    restart: unless-stopped
+
+networks:
+  microservices-net:
+    driver: bridge

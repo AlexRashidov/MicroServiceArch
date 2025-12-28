@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package payment;
+
+service PaymentService {
+  rpc ProcessPayment(PaymentRequest) returns (PaymentResponse);
+  rpc GetPaymentStatus(PaymentStatusRequest) returns (PaymentStatusResponse);
+  rpc RefundPayment(RefundRequest) returns (RefundResponse);
+}
+
+message PaymentRequest {
+  string order_id = 1;
+  string user_id = 2;
+  double amount = 3;
+  string currency = 4;
+  string payment_method = 5;
+}
+
+message PaymentResponse {
+  string payment_id = 1;
+  string status = 2; // SUCCESS, FAILED, PENDING
+  string message = 3;
+  string timestamp = 4;
+}
+
+message PaymentStatusRequest {
+  string payment_id = 1;
+}
+
+message PaymentStatusResponse {
+  string payment_id = 1;
+  string status = 2;
+  string order_id = 3;
+  double amount = 4;
+  string timestamp = 5;
+}
+
+message RefundRequest {
+  string payment_id = 1;
+  double amount = 2;
+  string reason = 3;
+}
+
+message RefundResponse {
+  string refund_id = 1;
+  string status = 2;
+  string message = 3;
+  string timestamp = 4;
+}

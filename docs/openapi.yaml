@@ -1,0 +1,185 @@
+openapi: 3.0.0
+info:
+  title: Microservices Lab API
+  description: |
+    REST API Documentation for Auth, Catalog and Order services.
+    Лабораторная работа по микросервисной архитектуре.
+  version: 1.0.0
+  contact:
+    name: Student
+    email: student@university.edu
+
+servers:
+  - url: http://localhost
+    description: Development server
+
+tags:
+  - name: Auth
+    description: Аутентификация и авторизация
+  - name: Catalog
+    description: Управление товарами
+  - name: Orders
+    description: Управление заказами
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация пользователя
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, name]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: user@example.com
+                password:
+                  type: string
+                  minLength: 6
+                  example: password123
+                name:
+                  type: string
+                  example: John Doe
+      responses:
+        '201':
+          description: Пользователь зарегистрирован
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  token:
+                    type: string
+                  user:
+                    type: object
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход в систему
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  example: user@example.com
+                password:
+                  type: string
+                  example: password123
+      responses:
+        '200':
+          description: Успешный вход
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  token:
+                    type: string
+                  user:
+                    type: object
+
+  /catalog/products:
+    get:
+      tags: [Catalog]
+      summary: Получить все товары
+      responses:
+        '200':
+          description: Список товаров
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    name:
+                      type: string
+                    price:
+                      type: number
+                    category:
+                      type: string
+
+    post:
+      tags: [Catalog]
+      summary: Создать новый товар
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, price, category]
+              properties:
+                name:
+                  type: string
+                  example: Новый товар
+                description:
+                  type: string
+                  example: Описание товара
+                price:
+                  type: number
+                  minimum: 0
+                  example: 99.99
+                category:
+                  type: string
+                  example: Электроника
+      responses:
+        '201':
+          description: Товар создан
+
+  /orders/user/{userId}:
+    get:
+      tags: [Orders]
+      summary: Получить заказы пользователя
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+          example: "123"
+      responses:
+        '200':
+          description: Заказы пользователя
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: string
+                    userId:
+                      type: string
+                    totalAmount:
+                      type: number
+                    status:
+                      type: string
+                      enum: [pending, confirmed, shipped, delivered, cancelled]
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
